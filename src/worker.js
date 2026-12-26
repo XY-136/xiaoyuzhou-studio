@@ -368,24 +368,30 @@ function normalizeEpisodeObject(ep, eid, rawComments = []) {
 }
 
 async function resolveEpisodeViaApi(eid, authCtx, env) {
+  const apiTrace = [];
   let tokens = { ...authCtx.tokens };
   if (!tokens.accessToken && tokens.refreshToken) {
     const ref = await refreshTokens(tokens);
+    apiTrace.push(`refresh: ${ref.message}`);
     if (ref.ok) {
       tokens = ref.tokens;
       if (authCtx.mode === "owner") await saveOwnerTokens(env, tokens);
     }
   }
-  if (!tokens.accessToken) return null;
+  if (!tokens.accessToken) {
+    return { episode: null, reason: `未获取到 accessToken（${apiTrace.join("; ") || "请检查 OWNER_REFRESH_TOKEN"}）` };
+  }
 
   const apiUrl = `https://api.xiaoyuzhoufm.com/v1/episode/get?eid=${encodeURIComponent(eid)}`;
   let resp = await fetch(apiUrl, {
     method: "GET",
     headers: buildApiHeaders(tokens, true, false),
   });
+  apiTrace.push(`GET v1/episode/get -> HTTP ${resp.status}`);
 
   if (resp.status === 401 && tokens.refreshToken) {
     const ref = await refreshTokens(tokens);
+    apiTrace.push(`retry refresh: ${ref.message}`);
     if (ref.ok) {
       tokens = ref.tokens;
       if (authCtx.mode === "owner") await saveOwnerTokens(env, tokens);
@@ -393,14 +399,25 @@ async function resolveEpisodeViaApi(eid, authCtx, env) {
         method: "GET",
         headers: buildApiHeaders(tokens, true, false),
       });
+      apiTrace.push(`retry GET v1/episode/get -> HTTP ${resp.status}`);
     }
   }
 
-  if (!resp.ok) return null;
-  const data = await resp.json().catch(() => null);
+  const text = await resp.text();
+  if (!resp.ok) {
+    return { episode: null, reason: `${apiTrace.join(" | ")} | body: ${text.slice(0, 200)}` };
+  }
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { episode: null, reason: `JSON 解析失败: ${text.slice(0, 160)}` };
+  }
   const ep = (data && (data.data || data.episode)) || data;
-  if (!ep || typeof ep !== "object" || !ep.eid) return null;
-  return normalizeEpisodeObject(ep, eid, []);
+  if (!ep || typeof ep !== "object" || (!ep.eid && !ep.title)) {
+    return { episode: null, reason: `返回结构异常: ${text.slice(0, 200)}` };
+  }
+  return { episode: normalizeEpisodeObject(ep, eid, []), reason: "" };
 }
 
 async function resolveEpisode(urlOrEid, authCtx = null, env = {}) {
@@ -412,9 +429,11 @@ async function resolveEpisode(urlOrEid, authCtx = null, env = {}) {
   }
 
   // Primary path on Cloudflare: use Xiaoyuzhou App API when authenticated (avoids www 403 WAF)
+  let apiReason = "";
   if (authCtx && authCtx.authorized) {
-    const fromApi = await resolveEpisodeViaApi(eid, authCtx, env);
-    if (fromApi) return fromApi;
+    const res = await resolveEpisodeViaApi(eid, authCtx, env);
+    if (res.episode) return res.episode;
+    apiReason = res.reason || "App API 未返回数据";
   }
 
   // Fallback: public episode HTML page
@@ -428,6 +447,9 @@ async function resolveEpisode(urlOrEid, authCtx = null, env = {}) {
     },
   });
   if (!resp.ok) {
+    if (apiReason) {
+      throw new Error(`App 接口解析失败：${apiReason}（且网页兜底返回 HTTP ${resp.status}）`);
+    }
     if (resp.status === 403 && (!authCtx || !authCtx.authorized)) {
       throw new Error(
         "小宇宙网页端拦截了云端免登录抓取 (HTTP 403)。请先点右上角「配置凭证」解锁站长口令或填入 Token，即可改走官方 App 接口直连解析！"
