@@ -311,39 +311,8 @@ async function refreshTokens(tokens) {
   return { ok: false, tokens, message: `Token 刷新失败：${lastDetail}` };
 }
 
-async function resolveEpisode(urlOrEid) {
-  const eid = extractEid(urlOrEid);
-  if (!eid) {
-    throw new Error(
-      "未识别到小宇宙单集 ID，请直接粘贴小宇宙分享文字或 episode 链接"
-    );
-  }
-
+function normalizeEpisodeObject(ep, eid, rawComments = []) {
   const pageUrl = `https://www.xiaoyuzhoufm.com/episode/${eid}`;
-  const resp = await fetch(pageUrl, {
-    headers: {
-      "User-Agent": BROWSER_UA,
-      "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-    },
-  });
-  if (!resp.ok) {
-    throw new Error(`获取小宇宙单集页面失败 (HTTP ${resp.status})`);
-  }
-  const pageHtml = await resp.text();
-  const match = pageHtml.match(
-    /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/
-  );
-  if (!match) {
-    throw new Error("页面中未找到 __NEXT_DATA__，单集可能不存在或已下架");
-  }
-
-  const nextData = JSON.parse(match[1]);
-  const pageProps = (nextData.props && nextData.props.pageProps) || {};
-  const ep = pageProps.episode;
-  if (!ep || typeof ep !== "object") {
-    throw new Error("未能在页面中解析到 episode 信息");
-  }
-
   const podcast = ep.podcast || {};
   const media = ep.media || {};
   const enclosure = ep.enclosure || {};
@@ -356,7 +325,7 @@ async function resolveEpisode(urlOrEid) {
     media.id ||
     "";
 
-  const comments = (Array.isArray(pageProps.comments) ? pageProps.comments : [])
+  const comments = (Array.isArray(rawComments) ? rawComments : [])
     .slice(0, 15)
     .map((c) => ({
       id: c.id || "",
@@ -392,10 +361,96 @@ async function resolveEpisode(urlOrEid) {
     shownotesText: stripHtml(ep.shownotes || ep.description || ""),
     audioUrl,
     audioSize: media.size || 0,
-    isTranscriptEnabled: Boolean(ep.isTranscriptEnabled),
+    isTranscriptEnabled: Boolean(ep.isTranscriptEnabled || transcriptMediaId),
     transcriptMediaId,
     comments,
   };
+}
+
+async function resolveEpisodeViaApi(eid, authCtx, env) {
+  let tokens = { ...authCtx.tokens };
+  if (!tokens.accessToken && tokens.refreshToken) {
+    const ref = await refreshTokens(tokens);
+    if (ref.ok) {
+      tokens = ref.tokens;
+      if (authCtx.mode === "owner") await saveOwnerTokens(env, tokens);
+    }
+  }
+  if (!tokens.accessToken) return null;
+
+  const apiUrl = `https://api.xiaoyuzhoufm.com/v1/episode/get?eid=${encodeURIComponent(eid)}`;
+  let resp = await fetch(apiUrl, {
+    method: "GET",
+    headers: buildApiHeaders(tokens, true, false),
+  });
+
+  if (resp.status === 401 && tokens.refreshToken) {
+    const ref = await refreshTokens(tokens);
+    if (ref.ok) {
+      tokens = ref.tokens;
+      if (authCtx.mode === "owner") await saveOwnerTokens(env, tokens);
+      resp = await fetch(apiUrl, {
+        method: "GET",
+        headers: buildApiHeaders(tokens, true, false),
+      });
+    }
+  }
+
+  if (!resp.ok) return null;
+  const data = await resp.json().catch(() => null);
+  const ep = (data && (data.data || data.episode)) || data;
+  if (!ep || typeof ep !== "object" || !ep.eid) return null;
+  return normalizeEpisodeObject(ep, eid, []);
+}
+
+async function resolveEpisode(urlOrEid, authCtx = null, env = {}) {
+  const eid = extractEid(urlOrEid);
+  if (!eid) {
+    throw new Error(
+      "未识别到小宇宙单集 ID，请直接粘贴小宇宙分享文字或 episode 链接"
+    );
+  }
+
+  // Primary path on Cloudflare: use Xiaoyuzhou App API when authenticated (avoids www 403 WAF)
+  if (authCtx && authCtx.authorized) {
+    const fromApi = await resolveEpisodeViaApi(eid, authCtx, env);
+    if (fromApi) return fromApi;
+  }
+
+  // Fallback: public episode HTML page
+  const pageUrl = `https://www.xiaoyuzhoufm.com/episode/${eid}`;
+  const resp = await fetch(pageUrl, {
+    headers: {
+      "User-Agent": BROWSER_UA,
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+      Referer: "https://www.xiaoyuzhoufm.com/",
+    },
+  });
+  if (!resp.ok) {
+    if (resp.status === 403 && (!authCtx || !authCtx.authorized)) {
+      throw new Error(
+        "小宇宙网页端拦截了云端免登录抓取 (HTTP 403)。请先点右上角「配置凭证」解锁站长口令或填入 Token，即可改走官方 App 接口直连解析！"
+      );
+    }
+    throw new Error(`获取小宇宙单集页面失败 (HTTP ${resp.status})`);
+  }
+  const pageHtml = await resp.text();
+  const match = pageHtml.match(
+    /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/
+  );
+  if (!match) {
+    throw new Error("页面中未找到 __NEXT_DATA__，单集可能不存在或已下架");
+  }
+
+  const nextData = JSON.parse(match[1]);
+  const pageProps = (nextData.props && nextData.props.pageProps) || {};
+  const ep = pageProps.episode;
+  if (!ep || typeof ep !== "object") {
+    throw new Error("未能在页面中解析到 episode 信息");
+  }
+
+  return normalizeEpisodeObject(ep, eid, pageProps.comments || []);
 }
 
 function findRemoteUrl(obj, depth = 0) {
@@ -912,11 +967,12 @@ export default {
       });
     }
 
-    // Resolve public episode metadata (no auth needed)
+    // Resolve episode metadata (uses App API when authorized, falls back to public HTML)
     if (path === "/api/episode/resolve" && request.method === "POST") {
       try {
         const body = await request.json();
-        const episode = await resolveEpisode(body.url || "");
+        const authCtx = await resolveAuthContext(request, env, body);
+        const episode = await resolveEpisode(body.url || "", authCtx, env);
         return jsonResponse({ ok: true, episode });
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message }, 200);
@@ -945,7 +1001,7 @@ export default {
           return jsonResponse({ ok: false, error: "缺少有效的单集 ID" }, 400);
         }
         if (!meta || !meta.transcriptMediaId) {
-          meta = await resolveEpisode(eid);
+          meta = await resolveEpisode(eid, authCtx, env);
         }
 
         const result = await fetchTranscriptCore(meta, authCtx, env);
@@ -993,7 +1049,7 @@ export default {
           );
         }
 
-        const meta = await resolveEpisode(rawUrl);
+        const meta = await resolveEpisode(rawUrl, authCtx, env);
         const res = await fetchTranscriptCore(meta, authCtx, env);
         if (!res.ok || !res.segments.length) {
           return textResponse(
