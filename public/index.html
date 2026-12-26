@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#2d6df6" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="小宇宙 Studio" />
+  <title>小宇宙 Studio · 轻量播客与逐字稿工作台</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-row-1">
+        <div class="brand">
+          <img src="/icon.svg" class="brand-icon" alt="" />
+          <div>
+            <div class="brand-title">小宇宙 Studio</div>
+            <div class="brand-sub" id="runtimeBadge">轻量逐字稿 · AI 讨论工作台</div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="guideToggleBtn" class="btn btn-ghost btn-sm" title="手机与电脑极速用法">
+            📱 快捷用法
+          </button>
+          <button id="authToggleBtn" class="btn btn-ghost btn-sm">
+            <span id="authStatusDot" class="status-dot off"></span>
+            <span id="authStatusText">配置凭证</span>
+          </button>
+        </div>
+      </div>
+
+      <form id="resolveForm" class="url-bar">
+        <input
+          id="urlInput"
+          type="text"
+          placeholder="粘贴小宇宙单集链接，或直接粘小宇宙 App 分享出来的整段文字..."
+          autocomplete="off"
+        />
+        <button type="button" id="pasteGoBtn" class="btn btn-accent">
+          📋 粘贴秒提
+        </button>
+        <button type="submit" id="resolveBtn" class="btn btn-primary">
+          ⚡ 解析提取
+        </button>
+      </form>
+    </header>
+
+    <!-- Auth Drawer -->
+    <section id="authPanel" class="drawer-panel hidden">
+      <div class="drawer-card">
+        <div class="drawer-head">
+          <div>
+            <h3>账号凭证设置（代码开源，凭证仅归你自己掌控）</h3>
+            <p class="muted small" id="authDescText">
+              支持「站长口令模式」（手机电脑免填 Token）或「自带 Token 模式」（仅保存在当前浏览器本地）。
+            </p>
+          </div>
+          <button id="authCloseBtn" class="icon-btn" title="收起">✕</button>
+        </div>
+
+        <div class="tabs">
+          <button class="tab active" id="tabBtnOwner" data-tab="owner">🔑 站长口令（推荐自用）</button>
+          <button class="tab" id="tabBtnByo" data-tab="byo">🧩 自带 Token（BYO-Token）</button>
+        </div>
+
+        <div id="tab-owner" class="tab-pane active">
+          <p class="muted small" id="ownerHintText">
+            如果你已将本项目部署到自己的 Cloudflare Workers 并在后台配置了 <code>OWNER_PASSWORD</code> 与 <code>OWNER_REFRESH_TOKEN</code>，在此输入一次口令即可在手机和电脑通用，无需再复制 Token。
+          </p>
+          <div class="inline-form-row">
+            <input id="ownerPassInput" type="password" placeholder="输入你设置的 OWNER_PASSWORD 口令" />
+            <button id="saveOwnerPassBtn" class="btn btn-primary">解锁并记住</button>
+            <button id="clearOwnerPassBtn" class="btn btn-danger-ghost">退出站长模式</button>
+          </div>
+        </div>
+
+        <div id="tab-byo" class="tab-pane">
+          <ol class="guide-steps">
+            <li>电脑浏览器打开 <a href="https://podcaster.xiaoyuzhoufm.com/" target="_blank" rel="noreferrer">podcaster.xiaoyuzhoufm.com</a> 扫码或手机号登录。</li>
+            <li>按 <code>F12</code> → 点顶部 <strong>应用程序（Application）</strong> → 左侧展开 <strong>Cookie</strong> → 点 <code>xiaoyuzhoufm.com</code>。</li>
+            <li>分别复制 <code>x-jike-refresh-token</code>（长效）和 <code>x-jike-access-token</code>（可选）贴在下面（仅存当前设备，公开部署的服务器绝不保存访客 Token）：</li>
+          </ol>
+          <div class="form-grid">
+            <label>
+              <span>x-jike-refresh-token（长效，推荐必填）</span>
+              <input id="refreshTokenInput" type="password" placeholder="粘贴 x-jike-refresh-token" />
+            </label>
+            <label>
+              <span>x-jike-access-token（可选，填上可省一次刷新）</span>
+              <input id="accessTokenInput" type="password" placeholder="可选：粘贴 x-jike-access-token" />
+            </label>
+          </div>
+          <div class="drawer-actions">
+            <button id="saveTokenBtn" class="btn btn-primary">保存并验证 Token</button>
+            <button id="clearTokenBtn" class="btn btn-danger-ghost">清除本地 Token</button>
+            <span id="authSavedInfo" class="muted small"></span>
+          </div>
+        </div>
+
+        <div id="authMsg" class="inline-msg hidden"></div>
+      </div>
+    </section>
+
+    <!-- Mobile & Desktop Shortcuts Guide Drawer -->
+    <section id="guidePanel" class="drawer-panel hidden">
+      <div class="drawer-card">
+        <div class="drawer-head">
+          <div>
+            <h3>📱 手机端 & 💻 电脑端最丝滑用法</h3>
+            <p class="muted small">部署到你自己的 Cloudflare 自定义域名后，双端都能做到 2～3 秒出全文！</p>
+          </div>
+          <button id="guideCloseBtn" class="icon-btn" title="收起">✕</button>
+        </div>
+
+        <div class="guide-grid">
+          <div class="guide-box">
+            <h4>📱 安卓最省事：添加到主屏幕（免装额外 App）</h4>
+            <ol class="guide-steps">
+              <li>在安卓 Chrome / Edge 打开本站网址，点右上角菜单 → <strong>「安装应用 / 添加到主屏幕」</strong>。</li>
+              <li>打开一次本站，输好你的<strong>站长口令</strong>（或 Token）。</li>
+              <li>以后在小宇宙 App 点 <strong>分享 → 小宇宙 Studio</strong>，自动 1 秒拉出全文，点一下 <strong>「✨ 复制给 AI 讨论」</strong> 切去 AI 粘贴开聊！</li>
+            </ol>
+          </div>
+
+          <div class="guide-box">
+            <h4>⚡ 安卓极客流：分享菜单无感秒进剪贴板（HTTP Shortcuts）</h4>
+            <ol class="guide-steps">
+              <li>安装免费开源的 <strong>HTTP Shortcuts</strong>，新建一个快捷方式并开启「从分享菜单接收文本」。</li>
+              <li>请求方式 <code>GET</code>，URL 填：
+                <code class="block-code" id="quickApiExample"></code>
+              </li>
+              <li>请求头加 <code>X-Owner-Password: 你的口令</code>，响应动作选<strong>「复制到剪贴板 + 弹窗提示」</strong>——以后小宇宙点分享，不切页面 1 秒全文已在剪贴板！</li>
+            </ol>
+          </div>
+
+          <div class="guide-box">
+            <h4>💻 电脑端：一键书签小工具（Bookmarklet）</h4>
+            <p class="muted small">
+              把下面这个蓝色按钮直接<strong>拖到浏览器书签栏</strong>；以后在任何小宇宙网页点一下书签，自动跳转到本站并秒拉全文：
+            </p>
+            <div class="bookmarklet-row">
+              <a id="bookmarkletLink" class="btn btn-primary btn-sm" href="#">⚡ 提取小宇宙逐字稿</a>
+              <button id="copyQuickApiBtn" class="btn btn-secondary btn-sm">复制安卓快捷 API 地址</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mobile Segmented Nav (visible only on narrow screens) -->
+    <nav class="mobile-tabs" id="mobileTabs">
+      <button class="mobile-tab active" data-pane="stage">📝 逐字稿</button>
+      <button class="mobile-tab" data-pane="info">🎙️ 简介与热评</button>
+      <button class="mobile-tab" data-pane="history">🕘 历史记录</button>
+    </nav>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <!-- Left Sidebar -->
+      <aside class="sidebar">
+        <div class="card episode-card mobile-pane" data-mobile-pane="info">
+          <div class="empty-hint" id="episodeEmpty">
+            粘贴任意小宇宙单集链接（或直接点 <strong>📋 粘贴秒提</strong>），1 秒拉取官方逐字稿。
+          </div>
+
+          <div id="episodeContent" class="hidden">
+            <div class="ep-hero">
+              <img id="epCover" class="ep-cover" alt="封面" referrerpolicy="no-referrer" />
+              <div class="ep-meta">
+                <div id="epPodcast" class="ep-podcast"></div>
+                <h2 id="epTitle" class="ep-title"></h2>
+                <div id="epBadges" class="badges"></div>
+              </div>
+            </div>
+
+            <div class="ep-actions">
+              <button id="playNowBtn" class="btn btn-secondary btn-sm">▶ 播放音频</button>
+              <a id="downloadAudioLink" class="btn btn-ghost btn-sm" target="_blank" rel="noreferrer">⬇ 音频</a>
+              <a id="openOriginLink" class="btn btn-ghost btn-sm" target="_blank" rel="noreferrer">↗ 原网页</a>
+            </div>
+
+            <div class="section-block">
+              <div class="section-label">Shownotes / 节目简介</div>
+              <div id="epShownotes" class="shownotes"></div>
+            </div>
+
+            <div class="section-block" id="commentsSection">
+              <div class="section-label">精选热评（公开可见）</div>
+              <div id="epComments" class="comments-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card history-card mobile-pane" data-mobile-pane="history">
+          <div class="history-head">
+            <div class="section-label" style="margin:0">最近提取记录（本机）</div>
+            <button id="clearHistoryBtn" class="link-btn">清空</button>
+          </div>
+          <div id="historyList" class="history-list">
+            <div class="muted small">暂无记录</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right Stage: Transcript -->
+      <section class="stage mobile-pane active" data-mobile-pane="stage">
+        <div class="card transcript-card">
+          <div class="transcript-toolbar">
+            <div>
+              <h2 class="stage-title" id="stageTitle">官方逐字稿</h2>
+              <div id="transcriptStats" class="muted small">粘贴链接即可解析并一键拉取全文</div>
+            </div>
+
+            <div class="toolbar-btns">
+              <button id="fetchTranscriptBtn" class="btn btn-primary" disabled>
+                ⚡ 拉取逐字稿
+              </button>
+              <button id="copyAiPromptBtn" class="btn btn-accent" disabled>
+                ✨ 复制给 AI 讨论
+              </button>
+              <button id="copyPlainMdBtn" class="btn btn-secondary" disabled>
+                📋 纯文稿
+              </button>
+              <button id="downloadMdBtn" class="btn btn-ghost" disabled>
+                💾 导出 .md
+              </button>
+            </div>
+          </div>
+
+          <div class="options-row hidden" id="transcriptSearchRow">
+            <input id="transcriptFilter" type="text" placeholder="搜索逐字稿关键词..." />
+            <label class="checkbox-inline" title="复制给 AI 讨论时一并附上高赞听众评论">
+              <input type="checkbox" id="includeCommentsCheck" checked />
+              <span>附带热评</span>
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="autoScrollCheck" checked />
+              <span>跟随播放</span>
+            </label>
+          </div>
+
+          <div id="transcriptNotice" class="inline-msg hidden"></div>
+
+          <div id="transcriptBody" class="transcript-body">
+            <div class="placeholder-box">
+              <div class="placeholder-icon">🎙️</div>
+              <h3>粘贴小宇宙单集链接，1 秒获取全文逐字稿</h3>
+              <p>
+                直接点击上方 <strong>「📋 粘贴秒提」</strong>（支持小宇宙 App 分享出来的整段文字），<br />
+                自动解析单集并拉取官方逐字稿，一键复制给 Claude / Gemini / ChatGPT / DeepSeek / 豆包深度讨论。
+              </p>
+            </div>
+          </div>
+
+          <details id="debugDetails" class="debug-box hidden">
+            <summary>查看接口调试日志（排查异常用）</summary>
+            <pre id="debugPre"></pre>
+          </details>
+        </div>
+      </section>
+    </main>
+
+    <!-- Sticky Bottom Audio Player -->
+    <footer class="player-bar">
+      <div class="player-info">
+        <img id="playerCover" class="player-cover hidden" alt="" referrerpolicy="no-referrer" />
+        <div class="player-titles">
+          <div id="playerTitle" class="player-title">未加载音频</div>
+          <div id="playerSub" class="player-sub muted small">点任意逐字稿时间戳即可跳转播放</div>
+        </div>
+      </div>
+
+      <div class="player-controls">
+        <audio id="audioEl" controls preload="metadata" referrerpolicy="no-referrer"></audio>
+        <select id="speedSelect" class="speed-select" title="倍速">
+          <option value="1">1.0x</option>
+          <option value="1.25">1.25x</option>
+          <option value="1.5">1.5x</option>
+          <option value="1.75">1.75x</option>
+          <option value="2">2.0x</option>
+        </select>
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "name": "小宇宙 Studio · 播客逐字稿工作台",
+  "short_name": "小宇宙 Studio",
+  "description": "轻量小宇宙播客逐字稿提取与 AI 讨论工作台，支持电脑与手机分享一键提取",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f6f7f9",
+  "theme_color": "#2d6df6",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}
